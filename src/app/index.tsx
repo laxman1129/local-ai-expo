@@ -5,7 +5,8 @@ import { useChat } from '@/hooks/use-chat'
 import { MessageList } from '@/components/chat/message-list'
 import { ChatInput } from '@/components/chat/chat-input'
 import { ModelStatusBar } from '@/components/chat/model-status'
-import { DEFAULT_MODEL } from '@/constants/models'
+import { ModelSelector } from '@/components/models/model-selector'
+import { DEFAULT_MODEL, type ModelInfo } from '@/constants/models'
 import { useTheme } from '@/hooks/use-theme'
 import { checkLLMReady } from '@/utils/llm-platform'
 
@@ -13,6 +14,8 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets()
   const theme = useTheme()
   const [llmInitializing, setLlmInitializing] = useState(true)
+  const [showModelSelector, setShowModelSelector] = useState(false)
+  const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null)
   const {
     messages,
     isLoading,
@@ -24,7 +27,7 @@ export default function ChatScreen() {
     stopGeneration,
     downloadModel,
     prepareModel,
-  } = useChat(DEFAULT_MODEL)
+  } = useChat(selectedModel?.id || DEFAULT_MODEL)
 
   useEffect(() => {
     checkLLMReady().then((ready) => {
@@ -56,6 +59,21 @@ export default function ChatScreen() {
     }
   }
 
+  const handleSelectModel = (model: ModelInfo) => {
+    setSelectedModel(model)
+    setShowModelSelector(false)
+  }
+
+  if (showModelSelector) {
+    return (
+      <ModelSelector
+        onSelectModel={handleSelectModel}
+        currentModelId={selectedModel?.id || DEFAULT_MODEL}
+        onClose={() => setShowModelSelector(false)}
+      />
+    )
+  }
+
   if (Platform.OS === 'web') {
     return (
       <View style={[styles.center, { backgroundColor: theme.background }]}>
@@ -80,7 +98,15 @@ export default function ChatScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
-      <ModelStatusBar status={modelStatus} progress={downloadProgress} />
+      <View style={styles.headerBar}>
+        <ModelStatusBar status={modelStatus} progress={downloadProgress} />
+        <TouchableOpacity
+          style={styles.changeModelButton}
+          onPress={() => setShowModelSelector(true)}
+        >
+          <Text style={styles.changeModelButtonText}>Change Model</Text>
+        </TouchableOpacity>
+      </View>
 
       {messages.length === 0 && modelStatus === 'ready' && (
         <View style={styles.welcome}>
@@ -199,6 +225,23 @@ function Subtitle({ text }: { text: string }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  changeModelButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: '#007AFF20',
+    marginRight: 8,
+  },
+  changeModelButtonText: {
+    color: '#007AFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
   center: {
     flex: 1,

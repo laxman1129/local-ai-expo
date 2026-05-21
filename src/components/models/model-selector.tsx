@@ -1,0 +1,374 @@
+import React, { useEffect, useState, useCallback } from 'react'
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  TextInput,
+  Alert,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useTheme } from '@/hooks/use-theme'
+import { type ModelInfo } from '@/constants/models'
+import { fetchGGUFModels, filterModelsByMemory } from '@/services/huggingface'
+import { getDeviceMemoryInfo } from '@/utils/device-memory'
+
+interface ModelSelectorProps {
+  onSelectModel: (model: ModelInfo) => void
+  currentModelId?: string
+  onClose: () => void
+}
+
+export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelSelectorProps) {
+  const insets = useSafeAreaInsets()
+  const theme = useTheme()
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [filteredModels, setFilteredModels] = useState<ModelInfo[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [deviceMemory, setDeviceMemory] = useState<{ tier: string; totalGB: number } | null>(null)
+  const [filterMode, setFilterMode] = useState<'all' | 'compatible'>('compatible')
+
+  useEffect(() => {
+    loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const loadData = async () => {
+    try {
+      const [fetchedModels, memoryInfo] = await Promise.all([
+        fetchGGUFModels(),
+        getDeviceMemoryInfo(),
+      ])
+
+      setDeviceMemory({
+        tier: memoryInfo.tier,
+        totalGB: memoryInfo.totalMemoryBytes / (1024 * 1024 * 1024),
+      })
+
+      setModels(fetchedModels)
+      applyFilters(fetchedModels, '', 'compatible', memoryInfo.availableMemoryBytes)
+    } catch {
+      Alert.alert('Error', 'Failed to fetch models. Please check your internet connection.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const applyFilters = useCallback(
+    (modelList: ModelInfo[], query: string, mode: 'all' | 'compatible', availableMemory: number) => {
+      let filtered = modelList
+
+      if (mode === 'compatible') {
+        filtered = filterModelsByMemory(filtered, availableMemory)
+      }
+
+      if (query.trim()) {
+        const lowerQuery = query.toLowerCase()
+        filtered = filtered.filter(
+          (m) =>
+            m.name.toLowerCase().includes(lowerQuery) ||
+            m.description.toLowerCase().includes(lowerQuery) ||
+            m.quantization.toLowerCase().includes(lowerQuery)
+        )
+      }
+
+      setFilteredModels(filtered)
+    },
+    []
+  )
+
+  const handleSearch = (query: string) => {
+    setSearchQuery(query)
+    getDeviceMemoryInfo().then((mem) => {
+      applyFilters(models, query, filterMode, mem.availableMemoryBytes)
+    })
+  }
+
+  const toggleFilterMode = async () => {
+    const newMode = filterMode === 'all' ? 'compatible' : 'all'
+    setFilterMode(newMode)
+    const mem = await getDeviceMemoryInfo()
+    applyFilters(models, searchQuery, newMode, mem.availableMemoryBytes)
+  }
+
+  const renderModel = ({ item }: { item: ModelInfo }) => {
+    const isCurrentModel = item.id === currentModelId
+    const isCompatible = deviceMemory
+      ? (item.sizeBytes || 0) <= deviceMemory.totalGB * 1024 * 1024 * 1024 * 0.4
+      : true
+
+    return (
+      <TouchableOpacity
+        style={[
+          styles.modelCard,
+          {
+            backgroundColor: isCurrentModel ? theme.backgroundSelected : theme.backgroundElement,
+            borderColor: isCurrentModel ? '#007AFF' : 'transparent',
+          },
+        ]}
+        onPress={() => onSelectModel(item)}
+        activeOpacity={0.7}
+      >
+        <View style={styles.modelHeader}>
+          <View style={styles.titleRow}>
+            <Text style={[styles.modelName, { color: theme.text }]}>{item.name}</Text>
+            {isCurrentModel && (
+              <View style={[styles.badge, { backgroundColor: '#007AFF' }]}>
+                <Text style={styles.badgeText}>Current</Text>
+              </View>
+            )}
+          </View>
+          <Text style={[styles.modelSize, { color: theme.textSecondary }]}>{item.size}</Text>
+        </View>
+
+        <Text style={[styles.modelDesc, { color: theme.textSecondary }]}>{item.description}</Text>
+
+        <View style={styles.modelFooter}>
+          <View style={styles.footerLeft}>
+            <Text style={[styles.quantBadge, { color: theme.textSecondary }]}>
+              {item.quantization}
+            </Text>
+            {item.downloads && (
+              <Text style={[styles.downloadCount, { color: theme.textSecondary }]}>
+                {(item.downloads / 1000).toFixed(0)}k downloads
+              </Text>
+            )}
+          </View>
+          {!isCompatible && (
+            <View style={[styles.incompatibleBadge, { backgroundColor: '#FF950020' }]}>
+              <Text style={[styles.incompatibleText, { color: '#FF9500' }]}>May not fit</Text>
+            </View>
+          )}
+        </View>
+      </TouchableOpacity>
+    )
+  }
+
+  if (loading) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color="#007AFF" />
+        <Text style={[styles.loadingText, { color: theme.textSecondary }]}>
+          Fetching models from HuggingFace...
+        </Text>
+      </View>
+    )
+  }
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
+      <View style={styles.header}>
+        <Text style={[styles.title, { color: theme.text }]}>Choose Model</Text>
+        <TouchableOpacity onPress={onClose} style={styles.closeButton}>
+          <Text style={[styles.closeButtonText, { color: '#007AFF' }]}>Close</Text>
+        </TouchableOpacity>
+      </View>
+
+      {deviceMemory && (
+        <View style={[styles.memoryInfo, { backgroundColor: theme.backgroundElement }]}>
+          <Text style={[styles.memoryText, { color: theme.textSecondary }]}>
+            Device: {deviceMemory.tier.toUpperCase()} tier ({deviceMemory.totalGB.toFixed(1)} GB RAM)
+          </Text>
+        </View>
+      )}
+
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={[styles.searchInput, { backgroundColor: theme.backgroundElement, color: theme.text }]}
+          placeholder="Search models..."
+          placeholderTextColor={theme.textSecondary}
+          value={searchQuery}
+          onChangeText={handleSearch}
+        />
+        <TouchableOpacity
+          style={[
+            styles.filterButton,
+            {
+              backgroundColor: filterMode === 'compatible' ? '#007AFF' : theme.backgroundElement,
+            },
+          ]}
+          onPress={toggleFilterMode}
+        >
+          <Text
+            style={[
+              styles.filterButtonText,
+              {
+                color: filterMode === 'compatible' ? '#FFFFFF' : theme.textSecondary,
+              },
+            ]}
+          >
+            Compatible
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={[styles.resultCount, { color: theme.textSecondary }]}>
+        {filteredModels.length} models found
+      </Text>
+
+      <FlatList
+        data={filteredModels}
+        keyExtractor={(item) => item.id}
+        renderItem={renderModel}
+        contentContainerStyle={styles.listContent}
+        ListEmptyComponent={
+          <View style={styles.emptyState}>
+            <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+              No models match your search
+            </Text>
+          </View>
+        }
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  closeButton: {
+    padding: 8,
+  },
+  closeButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  memoryInfo: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 8,
+    borderRadius: 8,
+  },
+  memoryText: {
+    fontSize: 12,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    fontSize: 16,
+  },
+  filterButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    justifyContent: 'center',
+  },
+  filterButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  resultCount: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    fontSize: 12,
+  },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+  },
+  modelCard: {
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 12,
+    borderWidth: 2,
+  },
+  modelHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 8,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  modelName: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  badge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  modelSize: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  modelDesc: {
+    fontSize: 14,
+    marginBottom: 12,
+  },
+  modelFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  footerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  quantBadge: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  downloadCount: {
+    fontSize: 12,
+  },
+  incompatibleBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  incompatibleText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  emptyState: {
+    paddingVertical: 40,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+  },
+})

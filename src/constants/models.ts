@@ -5,6 +5,9 @@ export interface ModelInfo {
   description: string
   quantization: string
   recommended?: boolean
+  downloads?: number
+  sizeBytes?: number
+  paramsB?: number
 }
 
 export const AVAILABLE_MODELS: ModelInfo[] = [
