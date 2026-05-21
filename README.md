@@ -1,63 +1,131 @@
-# Welcome to your Expo app 👋
+# AI Expo - On-Device AI Chat App
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An Expo React Native app with on-device LLM inference using `llama.rn` and `@react-native-ai/llama`. Runs GGUF models entirely on-device — no API calls, no network required.
 
-## Get started
+## Features
 
-1. Install dependencies
+- **On-Device LLM Inference**: Runs GGUF models locally using llama.cpp via `llama.rn`
+- **Dynamic Model Discovery**: Fetches available GGUF models from HuggingFace API
+- **Device-Aware Filtering**: Filters models based on device RAM capacity
+- **Model Management**: Download, select, load, unload, and delete models
+- **GPU Acceleration**: Metal (iOS) and OpenCL (Android) support
+- **Dark/Light Theme**: Automatic theme switching
+- **Cross-Platform**: iOS and Android support
 
+## Model Management
+
+### Home Screen
+- Shows current model status in the header
+- Chat interface with streaming responses
+- "Models" button navigates to Explore tab
+
+### Explore Tab
+- **Browse Models**: Full-screen model selector with search and filter
+- **Download**: Tap "Download" on any model (one at a time)
+- **Select & Load**: Tap "Select & Load" on downloaded models to switch and load into memory
+- **Load**: Tap "Load" on the currently selected downloaded model
+- **Unload**: Tap "Unload" on a loaded model to free RAM
+- **Delete**: Tap "Delete" on any downloaded model to remove it from storage
+- **Compatible Filter**: Toggle to show only models that fit your device's RAM
+
+### Model Selection Flow
+1. Open Explore tab
+2. Downloaded models appear at the top of the list
+3. Tap "Select & Load" on any downloaded model to switch and load it
+4. Home screen automatically updates to use the newly selected model
+
+## Get Started
+
+### Prerequisites
+- Node.js 18+
+- Java JDK 17+ (for Android builds)
+- Xcode (for iOS builds) or Android Studio (for Android builds)
+- Physical device recommended (emulators may not support GPU acceleration)
+
+### Installation
+
+1. Install dependencies:
    ```bash
    npm install
    ```
 
-2. Start the app
-
+2. Start the app:
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+3. Run on device:
+   ```bash
+   # Android
+   npx expo run:android
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+   # iOS
+   npx expo run:ios
+   ```
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+### Environment Setup
 
-## Get a fresh project
-
-When you're ready, run:
-
+If you encounter Java-related build errors:
 ```bash
-npm run reset-project
+export JAVA_HOME=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
+export ANDROID_HOME=$HOME/Library/Android/sdk
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## Tech Stack
 
-### Other setup steps
+| Category | Package |
+|----------|---------|
+| Framework | Expo SDK 55 |
+| LLM Runtime | `llama.rn` + `@react-native-ai/llama` |
+| AI SDK | `ai` (Vercel AI SDK v5) |
+| Routing | `expo-router` |
+| Device Info | `expo-device` |
+| File System | `expo-file-system` |
+| Theme | Built-in (dark/light) |
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Model Format
 
-## Learn more
+Models must be in GGUF format. The model ID format is: `owner/repo/filename.gguf`
 
-To learn more about developing your project with Expo, look at the following resources:
+Examples:
+- `ggml-org/SmolLM3-3B-GGUF/SmolLM3-Q4_K_M.gguf`
+- `Qwen/Qwen2.5-3B-Instruct-GGUF/qwen2.5-3b-instruct-q3_k_m.gguf`
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Project Structure
 
-## Join the community
+```
+src/
+├── app/
+│   ├── _layout.tsx          # Tab navigation setup
+│   ├── index.tsx            # Home/Chat screen
+│   └── explore.tsx          # Model management screen
+├── components/
+│   ├── chat/
+│   │   ├── chat-input.tsx
+│   │   ├── message-list.tsx
+│   │   └── model-status.tsx
+│   └── models/
+│       ├── model-card.tsx
+│       └── model-selector.tsx
+├── constants/
+│   ├── models.ts            # ModelInfo interface & defaults
+│   └── theme.ts
+├── hooks/
+│   ├── use-chat.ts          # Chat logic hook
+│   └── use-theme.ts
+├── services/
+│   ├── huggingface.ts       # HuggingFace API service
+│   └── llm.ts               # LLM service (download, load, delete)
+├── stores/
+│   └── model-store.ts       # Cross-screen model state
+└── utils/
+    ├── device-memory.ts     # Device RAM detection
+    └── llm-platform.ts      # Platform-specific LLM loading
+```
 
-Join our community of developers creating universal apps.
+## Learn More
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
-
-
-export JAVA_HOME=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home 
-&& 
-export ANDROID_HOME=$HOME/Library/Android/sdk
-&& 
-npx expo run:android 2>&1 | tail -100
+- [Expo Documentation](https://docs.expo.dev/)
+- [llama.rn GitHub](https://github.com/mybigday/llama.rn)
+- [React Native AI Docs](https://www.react-native-ai.dev/docs/llama/getting-started)
+- [HuggingFace GGUF Models](https://huggingface.co/models?library=gguf)
