@@ -1,98 +1,237 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useState } from 'react'
+import { View, Text, TouchableOpacity, StyleSheet, Alert, Platform, ActivityIndicator } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useChat } from '@/hooks/use-chat'
+import { MessageList } from '@/components/chat/message-list'
+import { ChatInput } from '@/components/chat/chat-input'
+import { ModelStatusBar } from '@/components/chat/model-status'
+import { DEFAULT_MODEL } from '@/constants/models'
+import { useTheme } from '@/hooks/use-theme'
+import { checkLLMReady } from '@/utils/llm-platform'
+import { llmService } from '@/services/llm'
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+export default function ChatScreen() {
+  const insets = useSafeAreaInsets()
+  const theme = useTheme()
+  const [llmInitializing, setLlmInitializing] = useState(true)
+  const {
+    messages,
+    isLoading,
+    isStreaming,
+    error,
+    modelStatus,
+    downloadProgress,
+    sendMessage,
+    stopGeneration,
+    downloadModel,
+    prepareModel,
+  } = useChat(DEFAULT_MODEL)
 
-function getDevMenuHint() {
+  useEffect(() => {
+    checkLLMReady().then((ready) => {
+      setLlmInitializing(false)
+      if (ready) {
+        llmService.checkModelStatus(DEFAULT_MODEL).then((status) => {
+          if (status === 'ready') {
+            prepareModel().catch(() => {})
+          }
+        })
+      }
+    })
+  }, [prepareModel])
+
+  useEffect(() => {
+    if (error) {
+      Alert.alert('Error', error.message, [{ text: 'OK' }])
+    }
+  }, [error])
+
+  const handleAutoSetup = async () => {
+    try {
+      if (modelStatus === 'not-downloaded') {
+        await downloadModel()
+        await prepareModel()
+      } else if (modelStatus === 'ready') {
+        await prepareModel()
+      }
+    } catch {
+      // Error handled by hook
+    }
+  }
+
   if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        <View style={styles.webMessage}>
+          <Text style={styles.icon}>🚫</Text>
+          <Title text="On-Device AI Not Available" />
+          <Subtitle text="On-device LLM inference is not supported on web. Please use the iOS or Android app to access AI features." />
+        </View>
+      </View>
+    )
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
+  if (llmInitializing) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        <ActivityIndicator size="large" color="#007AFF" />
+        <Title text="AI Chat" />
+        <Subtitle text="Initializing on-device AI..." />
+      </View>
+    )
+  }
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
+      <ModelStatusBar status={modelStatus} progress={downloadProgress} />
+
+      {messages.length === 0 && modelStatus === 'ready' && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Model loaded and ready" />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.startButton, { backgroundColor: '#007AFF' }]}
+              onPress={() => sendMessage('Hello! Introduce yourself.')}
+            >
+              <Text style={styles.startButtonText}>Start Chatting</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {messages.length === 0 && modelStatus === 'preparing' && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Loading model into memory..." />
+          <View style={styles.buttonContainer}>
+            <View style={[styles.startButton, { backgroundColor: theme.backgroundSelected }]}>
+              <Text style={styles.startButtonText}>Preparing...</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {messages.length === 0 && modelStatus === 'error' && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Failed to initialize LLM. Please restart the app." />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.startButton, { backgroundColor: '#FF9500' }]}
+              onPress={() => {
+                setLlmInitializing(true)
+                setTimeout(() => {
+                  checkLLMReady().then((ready) => {
+                    setLlmInitializing(false)
+                  })
+                }, 1000)
+              }}
+            >
+              <Text style={styles.startButtonText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {messages.length === 0 && (modelStatus === 'not-downloaded' || modelStatus === 'downloading' || modelStatus === 'preparing') && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Download a model to get started" />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[
+                styles.startButton,
+                {
+                  backgroundColor:
+                    modelStatus === 'downloading' ? theme.backgroundSelected : '#007AFF',
+                },
+              ]}
+              onPress={handleAutoSetup}
+              disabled={modelStatus === 'downloading' || modelStatus === 'preparing'}
+            >
+              <Text style={styles.startButtonText}>
+                {modelStatus === 'downloading'
+                  ? `Downloading... ${Math.round(downloadProgress)}%`
+                  : modelStatus === 'preparing'
+                    ? 'Loading model...'
+                    : 'Download & Start'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {messages.length > 0 && <MessageList messages={messages} />}
+
+      {modelStatus === 'ready' && (
+        <ChatInput
+          onSend={sendMessage}
+          isLoading={isLoading}
+          isStreaming={isStreaming}
+          onStop={stopGeneration}
+        />
+      )}
+    </View>
+  )
 }
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+function Title({ text }: { text: string }) {
+  const theme = useTheme()
+  return <Text style={[styles.title, { color: theme.text }]}>{text}</Text>
+}
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
+function Subtitle({ text }: { text: string }) {
+  const theme = useTheme()
+  return <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{text}</Text>
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
   },
-  safeArea: {
+  center: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
     justifyContent: 'center',
+    alignItems: 'center',
+  },
+  webMessage: {
+    alignItems: 'center',
+    padding: 32,
+    maxWidth: 400,
+  },
+  icon: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  welcome: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 32,
   },
   title: {
+    fontSize: 32,
+    fontWeight: '700',
+    marginBottom: 8,
     textAlign: 'center',
   },
-  code: {
-    textTransform: 'uppercase',
+  subtitle: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginBottom: 24,
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  buttonContainer: {
+    marginTop: 16,
   },
-});
+  startButton: {
+    paddingHorizontal: 32,
+    paddingVertical: 16,
+    borderRadius: 12,
+  },
+  startButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+})

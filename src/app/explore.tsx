@@ -1,181 +1,337 @@
-import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useState, useEffect } from 'react'
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  TouchableOpacity,
+  Switch,
+  Alert,
+  Platform,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { AVAILABLE_MODELS, DEFAULT_MODEL, DEFAULT_MODEL_CONFIG, type ModelConfig } from '@/constants/models'
+import { ModelCard } from '@/components/models/model-card'
+import { llmService } from '@/services/llm'
+import { useTheme } from '@/hooks/use-theme'
+import { isLLMAvailable } from '@/utils/llm-platform'
 
-import { ExternalLink } from '@/components/external-link';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Collapsible } from '@/components/ui/collapsible';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+export default function ModelSettingsScreen() {
+  const insets = useSafeAreaInsets()
+  const theme = useTheme()
+  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL)
+  const [downloadedModels, setDownloadedModels] = useState<Set<string>>(new Set())
+  const [modelConfig] = useState<ModelConfig>(DEFAULT_MODEL_CONFIG)
+  const [autoPrepare, setAutoPrepare] = useState(true)
 
-export default function TabTwoScreen() {
-  const safeAreaInsets = useSafeAreaInsets();
-  const insets = {
-    ...safeAreaInsets,
-    bottom: safeAreaInsets.bottom + BottomTabInset + Spacing.three,
-  };
-  const theme = useTheme();
+  useEffect(() => {
+    checkDownloadedModels()
+  }, [])
 
-  const contentPlatformStyle = Platform.select({
-    android: {
-      paddingTop: insets.top,
-      paddingLeft: insets.left,
-      paddingRight: insets.right,
-      paddingBottom: insets.bottom,
-    },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
-  });
+  const checkDownloadedModels = async () => {
+    if (!isLLMAvailable()) {
+      return
+    }
+
+    const downloaded = new Set<string>()
+    for (const model of AVAILABLE_MODELS) {
+      const isDownloaded = await llmService.isModelDownloaded(model.id)
+      if (isDownloaded) {
+        downloaded.add(model.id)
+      }
+    }
+    setDownloadedModels(downloaded)
+  }
+
+  const handleDownload = async (modelId: string) => {
+    try {
+      await llmService.downloadModel(modelId, (progress) => {
+        console.log(`Downloading ${modelId}: ${progress.percentage}%`)
+      })
+      setDownloadedModels((prev) => new Set([...prev, modelId]))
+      Alert.alert('Success', 'Model downloaded successfully')
+    } catch (error) {
+      Alert.alert(
+        'Download Failed',
+        error instanceof Error ? error.message : 'Failed to download model'
+      )
+    }
+  }
+
+  const handleClearChat = () => {
+    Alert.alert('Clear Chat', 'This feature will be available from the chat screen', [
+      { text: 'OK' },
+    ])
+  }
+
+  const handleUnloadModel = async () => {
+    try {
+      await llmService.unloadModel()
+      Alert.alert('Success', 'Model unloaded from memory')
+    } catch {
+      Alert.alert('Error', 'Failed to unload model')
+    }
+  }
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.background }]}>
+        <Text style={styles.icon}>⚙️</Text>
+        <Title text="Settings" />
+        <Subtitle text="Model management is not available on web. Please use the iOS or Android app." />
+      </View>
+    )
+  }
 
   return (
     <ScrollView
-      style={[styles.scrollView, { backgroundColor: theme.background }]}
-      contentInset={insets}
-      contentContainerStyle={[styles.contentContainer, contentPlatformStyle]}>
-      <ThemedView style={styles.container}>
-        <ThemedView style={styles.titleContainer}>
-          <ThemedText type="subtitle">Explore</ThemedText>
-          <ThemedText style={styles.centerText} themeColor="textSecondary">
-            This starter app includes example{'\n'}code to help you get started.
-          </ThemedText>
+      style={[styles.container, { backgroundColor: theme.background }]}
+      contentInset={{ bottom: insets.bottom }}
+    >
+      <View style={styles.header}>
+        <Title text="Model Settings" />
+        <Subtitle text="Manage your on-device AI models" />
+      </View>
 
-          <ExternalLink href="https://docs.expo.dev" asChild>
-            <Pressable style={({ pressed }) => pressed && styles.pressed}>
-              <ThemedView type="backgroundElement" style={styles.linkButton}>
-                <ThemedText type="link">Expo documentation</ThemedText>
-                <SymbolView
-                  tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
-                  size={12}
-                />
-              </ThemedView>
-            </Pressable>
-          </ExternalLink>
-        </ThemedView>
+      <View style={styles.section}>
+        <SectionTitle text="Available Models" />
+        {AVAILABLE_MODELS.map((model) => (
+          <ModelCard
+            key={model.id}
+            model={model}
+            isDownloaded={downloadedModels.has(model.id)}
+            isSelected={selectedModel === model.id}
+            onDownload={() => handleDownload(model.id)}
+            onSelect={() => setSelectedModel(model.id)}
+          />
+        ))}
+      </View>
 
-        <ThemedView style={styles.sectionsWrapper}>
-          <Collapsible title="File-based routing">
-            <ThemedText type="small">
-              This app has two screens: <ThemedText type="code">src/app/index.tsx</ThemedText> and{' '}
-              <ThemedText type="code">src/app/explore.tsx</ThemedText>
-            </ThemedText>
-            <ThemedText type="small">
-              The layout file in <ThemedText type="code">src/app/_layout.tsx</ThemedText> sets up
-              the tab navigator.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/router/introduction">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+      <View style={styles.section}>
+        <SectionTitle text="Generation Settings" />
 
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedView type="backgroundElement" style={styles.collapsibleContent}>
-              <ThemedText type="small">
-                You can open this project on Android, iOS, and the web. To open the web version,
-                press <ThemedText type="smallBold">w</ThemedText> in the terminal running this
-                project.
-              </ThemedText>
-              <Image
-                source={require('@/assets/images/tutorial-web.png')}
-                style={styles.imageTutorial}
-              />
-            </ThemedView>
-          </Collapsible>
+        <SettingRow label="Temperature" value={modelConfig.temperature.toString()}>
+          <View style={styles.sliderPlaceholder}>
+            <Text style={[styles.sliderText, { color: theme.textSecondary }]}>
+              {modelConfig.temperature.toFixed(1)} (0.0 - 1.0)
+            </Text>
+          </View>
+        </SettingRow>
 
-          <Collapsible title="Images">
-            <ThemedText type="small">
-              For static images, you can use the <ThemedText type="code">@2x</ThemedText> and{' '}
-              <ThemedText type="code">@3x</ThemedText> suffixes to provide files for different
-              screen densities.
-            </ThemedText>
-            <Image source={require('@/assets/images/react-logo.png')} style={styles.imageReact} />
-            <ExternalLink href="https://reactnative.dev/docs/images">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+        <SettingRow label="Max Tokens" value={modelConfig.maxTokens.toString()}>
+          <View style={styles.sliderPlaceholder}>
+            <Text style={[styles.sliderText, { color: theme.textSecondary }]}>
+              {modelConfig.maxTokens}
+            </Text>
+          </View>
+        </SettingRow>
 
-          <Collapsible title="Light and dark mode components">
-            <ThemedText type="small">
-              This template has light and dark mode support. The{' '}
-              <ThemedText type="code">useColorScheme()</ThemedText> hook lets you inspect what the
-              user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-            </ThemedText>
-            <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-              <ThemedText type="linkPrimary">Learn more</ThemedText>
-            </ExternalLink>
-          </Collapsible>
+        <SettingRow label="Context Size" value={modelConfig.nCtx.toString()}>
+          <View style={styles.sliderPlaceholder}>
+            <Text style={[styles.sliderText, { color: theme.textSecondary }]}>
+              {modelConfig.nCtx} tokens
+            </Text>
+          </View>
+        </SettingRow>
 
-          <Collapsible title="Animations">
-            <ThemedText type="small">
-              This template includes an example of an animated component. The{' '}
-              <ThemedText type="code">src/components/ui/collapsible.tsx</ThemedText> component uses
-              the powerful <ThemedText type="code">react-native-reanimated</ThemedText> library to
-              animate opening this hint.
-            </ThemedText>
-          </Collapsible>
-        </ThemedView>
-        {Platform.OS === 'web' && <WebBadge />}
-      </ThemedView>
+        <SettingRow label="GPU Layers" value={modelConfig.nGpuLayers.toString()}>
+          <View style={styles.sliderPlaceholder}>
+            <Text style={[styles.sliderText, { color: theme.textSecondary }]}>
+              {modelConfig.nGpuLayers} (max GPU offloading)
+            </Text>
+          </View>
+        </SettingRow>
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle text="Options" />
+
+        <View style={[styles.optionRow, { backgroundColor: theme.backgroundElement }]}>
+          <View style={styles.optionLeft}>
+            <Text style={[styles.optionLabel, { color: theme.text }]}>Auto-prepare Model</Text>
+            <Text style={[styles.optionDescription, { color: theme.textSecondary }]}>
+              Automatically load model into memory when ready
+            </Text>
+          </View>
+          <Switch
+            value={autoPrepare}
+            onValueChange={setAutoPrepare}
+            trackColor={{ false: theme.backgroundSelected, true: '#34C759' }}
+          />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle text="Actions" />
+
+        <TouchableOpacity
+          style={[styles.actionButton, { backgroundColor: theme.backgroundElement }]}
+          onPress={handleUnloadModel}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.actionButtonText, { color: '#FF3B30' }]}>Unload Model from Memory</Text>
+          <Text style={[styles.actionButtonDescription, { color: theme.textSecondary }]}>
+            Free up RAM by unloading the current model
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionButton, { backgroundColor: theme.backgroundElement }]}
+          onPress={handleClearChat}
+          activeOpacity={0.7}
+        >
+          <Text style={[styles.actionButtonText, { color: '#FF9500' }]}>Clear Chat History</Text>
+          <Text style={[styles.actionButtonDescription, { color: theme.textSecondary }]}>
+            Remove all messages from current conversation
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.footer}>
+        <Text style={[styles.footerText, { color: theme.textSecondary }]}>
+          Models are stored in your app&apos;s document directory.
+        </Text>
+          <Text style={[styles.footerText, { color: theme.textSecondary }]}>
+            On-device AI runs entirely on your device. No data is sent to any server.
+          </Text>
+      </View>
     </ScrollView>
-  );
+  )
+}
+
+function SectionTitle({ text }: { text: string }) {
+  const theme = useTheme()
+  return <Text style={[styles.sectionTitle, { color: theme.text }]}>{text}</Text>
+}
+
+function Title({ text }: { text: string }) {
+  const theme = useTheme()
+  return <Text style={[styles.title, { color: theme.text }]}>{text}</Text>
+}
+
+function Subtitle({ text }: { text: string }) {
+  const theme = useTheme()
+  return <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{text}</Text>
+}
+
+function SettingRow({
+  label,
+  value,
+  children,
+}: {
+  label: string
+  value: string
+  children?: React.ReactNode
+}) {
+  const theme = useTheme()
+  return (
+    <View style={[styles.settingRow, { backgroundColor: theme.backgroundElement }]}>
+      <View>
+        <Text style={[styles.settingLabel, { color: theme.text }]}>{label}</Text>
+        <Text style={[styles.settingValue, { color: theme.textSecondary }]}>{value}</Text>
+      </View>
+      {children}
+    </View>
+  )
 }
 
 const styles = StyleSheet.create({
-  scrollView: {
+  container: {
     flex: 1,
   },
-  contentContainer: {
-    flexDirection: 'row',
+  center: {
+    flex: 1,
     justifyContent: 'center',
-  },
-  container: {
-    maxWidth: MaxContentWidth,
-    flexGrow: 1,
-  },
-  titleContainer: {
-    gap: Spacing.three,
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.six,
+    padding: 32,
   },
-  centerText: {
+  icon: {
+    fontSize: 64,
+    marginBottom: 16,
+  },
+  header: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 16,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontSize: 16,
+  },
+  section: {
+    paddingHorizontal: 20,
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '600',
+    marginBottom: 12,
+  },
+  settingRow: {
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  settingLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  settingValue: {
+    fontSize: 14,
+  },
+  sliderPlaceholder: {
+    padding: 8,
+  },
+  sliderText: {
+    fontSize: 14,
+  },
+  optionRow: {
+    padding: 16,
+    borderRadius: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  optionLeft: {
+    flex: 1,
+    marginRight: 16,
+  },
+  optionLabel: {
+    fontSize: 16,
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  optionDescription: {
+    fontSize: 14,
+  },
+  actionButton: {
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  actionButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  actionButtonDescription: {
+    fontSize: 14,
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+    gap: 8,
+  },
+  footerText: {
+    fontSize: 12,
     textAlign: 'center',
   },
-  pressed: {
-    opacity: 0.7,
-  },
-  linkButton: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.five,
-    justifyContent: 'center',
-    gap: Spacing.one,
-    alignItems: 'center',
-  },
-  sectionsWrapper: {
-    gap: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
-  collapsibleContent: {
-    alignItems: 'center',
-  },
-  imageTutorial: {
-    width: '100%',
-    aspectRatio: 296 / 171,
-    borderRadius: Spacing.three,
-    marginTop: Spacing.two,
-  },
-  imageReact: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
-  },
-});
+})
