@@ -1,8 +1,6 @@
 import { type ModelInfo } from '@/constants/models'
 
 const HF_API_BASE = 'https://huggingface.co/api'
-const CACHE_KEY = 'hf_models_cache'
-const CACHE_TIMESTAMP_KEY = 'hf_models_cache_timestamp'
 const CACHE_DURATION_MS = 24 * 60 * 60 * 1000
 
 interface HFSibling {
@@ -175,28 +173,21 @@ export async function fetchGGUFModels(options?: { forceRefresh?: boolean }): Pro
   return allModels
 }
 
-async function getCachedModels(): Promise<ModelInfo[] | null> {
-  const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default
-  const timestampStr = await AsyncStorage.getItem(CACHE_TIMESTAMP_KEY)
-  if (!timestampStr) return null
+let cachedModels: ModelInfo[] | null = null
+let cacheTimestamp = 0
 
-  const timestamp = parseInt(timestampStr, 10)
-  if (Date.now() - timestamp > CACHE_DURATION_MS) {
-    await AsyncStorage.removeItem(CACHE_KEY)
-    await AsyncStorage.removeItem(CACHE_TIMESTAMP_KEY)
+async function getCachedModels(): Promise<ModelInfo[] | null> {
+  if (Date.now() - cacheTimestamp > CACHE_DURATION_MS) {
+    cachedModels = null
+    cacheTimestamp = 0
     return null
   }
-
-  const cachedStr = await AsyncStorage.getItem(CACHE_KEY)
-  if (!cachedStr) return null
-
-  return JSON.parse(cachedStr) as ModelInfo[]
+  return cachedModels
 }
 
 async function cacheModels(models: ModelInfo[]): Promise<void> {
-  const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default
-  await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(models))
-  await AsyncStorage.setItem(CACHE_TIMESTAMP_KEY, Date.now().toString())
+  cachedModels = models
+  cacheTimestamp = Date.now()
 }
 
 export function filterModelsByMemory(models: ModelInfo[], availableMemoryBytes: number): ModelInfo[] {
