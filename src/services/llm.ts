@@ -151,14 +151,29 @@ class LLMService {
         throw new Error('Model not downloaded. Call downloadModel first.')
       }
 
-      this.model = mod.llama.languageModel(modelPath, {
-        contextParams: {
-          n_ctx: config.nCtx,
-          n_gpu_layers: config.nGpuLayers,
-        },
-      })
+      let instance
+      try {
+        instance = mod.llama.languageModel(modelPath, {
+          contextParams: {
+            n_ctx: config.nCtx,
+            n_gpu_layers: config.nGpuLayers,
+          },
+        })
+      } catch (e) {
+        throw new Error(
+          `Failed to create model instance from ${modelPath}: ${e instanceof Error ? e.message : String(e)}`
+        )
+      }
 
-      await this.model.prepare()
+      try {
+        await instance.prepare()
+      } catch (e) {
+        throw new Error(
+          `Failed to load model into memory: ${e instanceof Error ? e.message : String(e)}. This may indicate insufficient RAM or a corrupted model file.`
+        )
+      }
+
+      this.model = instance
       this.currentModelId = modelId
       this.notifyStatus('ready')
     } catch (error) {

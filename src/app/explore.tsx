@@ -3,7 +3,7 @@ import { ModelSelector } from '@/components/models/model-selector'
 import { type ModelInfo } from '@/constants/models'
 import { llmService, type DownloadProgress, type ModelStatus } from '@/services/llm'
 import { useTheme } from '@/hooks/use-theme'
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect } from 'expo-router'
 import { setSelectedModelId, getSelectedModelId } from '@/stores/model-store'
@@ -49,8 +49,12 @@ export default function ExploreScreen() {
       await llmService.prepareModel(currentModelId)
       const status = llmService.getStatus()
       setModelStatus(status)
-    } catch {
-      // Error handled by service
+    } catch (err) {
+      setModelStatus('error')
+      Alert.alert(
+        'Failed to Load Model',
+        err instanceof Error ? err.message : 'An unknown error occurred while loading the model.'
+      )
     }
   }
 

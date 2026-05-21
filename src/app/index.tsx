@@ -7,8 +7,9 @@ import { MessageList } from '@/components/chat/message-list'
 import { ChatInput } from '@/components/chat/chat-input'
 import { ModelStatusBar } from '@/components/chat/model-status'
 import { useTheme } from '@/hooks/use-theme'
-import { checkLLMReady } from '@/utils/llm-platform'
+import { checkLLMReady, resetLlamaModule } from '@/utils/llm-platform'
 import { getSelectedModelId, onModelChange } from '@/stores/model-store'
+import { llmService } from '@/services/llm'
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets()
@@ -134,13 +135,13 @@ export default function ChatScreen() {
           <View style={styles.buttonContainer}>
             <TouchableOpacity
               style={[styles.startButton, { backgroundColor: '#FF9500' }]}
-              onPress={() => {
+              onPress={async () => {
                 setLlmInitializing(true)
-                setTimeout(() => {
-                  checkLLMReady().then((ready) => {
-                    setLlmInitializing(false)
-                  })
-                }, 1000)
+                resetLlamaModule()
+                await new Promise((resolve) => setTimeout(resolve, 1000))
+                await checkLLMReady()
+                await llmService.checkModelStatus(modelId)
+                setLlmInitializing(false)
               }}
             >
               <Text style={styles.startButtonText}>Retry</Text>
