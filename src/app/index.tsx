@@ -1,22 +1,21 @@
 import React, { useEffect, useState } from 'react'
 import { View, Text, TouchableOpacity, StyleSheet, Alert, Platform, ActivityIndicator } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useRouter } from 'expo-router'
 import { useChat } from '@/hooks/use-chat'
 import { MessageList } from '@/components/chat/message-list'
 import { ChatInput } from '@/components/chat/chat-input'
 import { ModelStatusBar } from '@/components/chat/model-status'
-import { ModelSelector } from '@/components/models/model-selector'
-import { DEFAULT_MODEL, type ModelInfo } from '@/constants/models'
 import { useTheme } from '@/hooks/use-theme'
 import { checkLLMReady } from '@/utils/llm-platform'
-import { llmService, type DownloadProgress } from '@/services/llm'
+import { getSelectedModelId, onModelChange } from '@/stores/model-store'
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets()
   const theme = useTheme()
+  const router = useRouter()
   const [llmInitializing, setLlmInitializing] = useState(true)
-  const [showModelSelector, setShowModelSelector] = useState(true)
-  const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null)
+  const [modelId, setModelId] = useState(getSelectedModelId())
   const {
     messages,
     isLoading,
@@ -26,13 +25,17 @@ export default function ChatScreen() {
     downloadProgress,
     sendMessage,
     stopGeneration,
-    prepareModel,
-  } = useChat(selectedModel?.id || DEFAULT_MODEL)
+  } = useChat(modelId)
 
   useEffect(() => {
     checkLLMReady().then((ready) => {
       setLlmInitializing(false)
     })
+
+    const unsubscribe = onModelChange((id) => {
+      setModelId(id)
+    })
+    return unsubscribe
   }, [])
 
   useEffect(() => {
@@ -40,51 +43,6 @@ export default function ChatScreen() {
       Alert.alert('Error', error.message, [{ text: 'OK' }])
     }
   }, [error])
-
-  const handleDownloadModel = async (model: ModelInfo, onProgress: (p: number) => void) => {
-    await llmService.downloadModel(model.id, (progress: DownloadProgress) => {
-      onProgress(progress.percentage)
-    })
-  }
-
-  const handleDeleteModel = async (model: ModelInfo) => {
-    await llmService.deleteModel(model.id)
-  }
-
-  const handleLoadModel = async () => {
-    try {
-      await prepareModel()
-      setShowModelSelector(false)
-    } catch {
-      // Error handled by hook
-    }
-  }
-
-  const handleSelectModel = (model: ModelInfo) => {
-    setSelectedModel(model)
-  }
-
-  if (showModelSelector) {
-    return (
-      <ModelSelector
-        onSelectModel={handleSelectModel}
-        onLoadModel={handleLoadModel}
-        onDownloadModel={handleDownloadModel}
-        onDeleteModel={handleDeleteModel}
-        onDownloadProgress={(progress) => {
-          // Progress is tracked via llmService listeners in useChat
-        }}
-        currentModelId={selectedModel?.id || DEFAULT_MODEL}
-        modelStatus={modelStatus}
-        downloadProgress={downloadProgress}
-        onClose={() => {
-          if (selectedModel || modelStatus === 'ready') {
-            setShowModelSelector(false)
-          }
-        }}
-      />
-    )
-  }
 
   if (Platform.OS === 'web') {
     return (
@@ -112,12 +70,19 @@ export default function ChatScreen() {
     <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerBar}>
         <ModelStatusBar status={modelStatus} progress={downloadProgress} />
-        <TouchableOpacity
-          style={styles.changeModelButton}
-          onPress={() => setShowModelSelector(true)}
-        >
-          <Text style={styles.changeModelButtonText}>Models</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRight}>
+          {modelStatus === 'ready' && (
+            <Text style={[styles.modelName, { color: theme.textSecondary }]}>
+              {modelId.split('/').pop()?.replace('.gguf', '')}
+            </Text>
+          )}
+          <TouchableOpacity
+            style={styles.changeModelButton}
+            onPress={() => router.push('/explore')}
+          >
+            <Text style={styles.changeModelButtonText}>Models</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {messages.length === 0 && modelStatus === 'ready' && (
@@ -130,6 +95,21 @@ export default function ChatScreen() {
               onPress={() => sendMessage('Hello! Introduce yourself.')}
             >
               <Text style={styles.startButtonText}>Start Chatting</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {messages.length === 0 && modelStatus === 'downloaded' && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Model downloaded. Go to Explore to load it." />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.startButton, { backgroundColor: '#007AFF' }]}
+              onPress={() => router.push('/explore')}
+            >
+              <Text style={styles.startButtonText}>Go to Explore</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -169,6 +149,25 @@ export default function ChatScreen() {
         </View>
       )}
 
+      {messages.length === 0 && (modelStatus === 'not-downloaded' || modelStatus === 'downloading') && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Download a model to get started" />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.startButton, { backgroundColor: '#007AFF' }]}
+              onPress={() => router.push('/explore')}
+            >
+              <Text style={styles.startButtonText}>
+                {modelStatus === 'downloading'
+                  ? `Downloading... ${Math.round(downloadProgress)}%`
+                  : 'Download Model'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {messages.length > 0 && <MessageList messages={messages} />}
 
       {modelStatus === 'ready' && (
@@ -201,6 +200,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  modelName: {
+    fontSize: 11,
+    fontWeight: '500',
+    maxWidth: 120,
   },
   changeModelButton: {
     paddingHorizontal: 12,

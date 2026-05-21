@@ -1,7 +1,7 @@
 import { streamText, generateText } from 'ai'
 import { DEFAULT_MODEL, DEFAULT_MODEL_CONFIG, type ModelConfig } from '@/constants/models'
 import { getLlamaModule, isLLMAvailable } from '@/utils/llm-platform'
-import * as FileSystem from 'expo-file-system'
+import * as FileSystem from 'expo-file-system/legacy'
 
 export type ModelStatus = 'not-downloaded' | 'downloading' | 'downloaded' | 'preparing' | 'ready' | 'error'
 

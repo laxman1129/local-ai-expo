@@ -18,7 +18,9 @@ import { llmService, type ModelStatus } from '@/services/llm'
 
 interface ModelSelectorProps {
   onSelectModel: (model: ModelInfo) => void
+  onSelectAndLoadModel: (model: ModelInfo) => void
   onLoadModel: () => void
+  onUnloadModel: () => void
   onDownloadModel: (model: ModelInfo, onProgress: (p: number) => void) => Promise<void>
   onDeleteModel: (model: ModelInfo) => Promise<void>
   onDownloadProgress: (progress: number) => void
@@ -30,7 +32,9 @@ interface ModelSelectorProps {
 
 export function ModelSelector({
   onSelectModel,
+  onSelectAndLoadModel,
   onLoadModel,
+  onUnloadModel,
   onDownloadModel,
   onDeleteModel,
   onDownloadProgress,
@@ -49,6 +53,7 @@ export function ModelSelector({
   const [filterMode, setFilterMode] = useState<'all' | 'compatible'>('compatible')
   const [downloadedModels, setDownloadedModels] = useState<Set<string>>(new Set())
   const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null)
+  const [isPreparing, setIsPreparing] = useState(false)
 
   useEffect(() => {
     loadData()
@@ -169,6 +174,24 @@ export function ModelSelector({
     }
   }
 
+  const handleLoadModel = async () => {
+    setIsPreparing(true)
+    try {
+      await onLoadModel()
+    } finally {
+      setIsPreparing(false)
+    }
+  }
+
+  const handleSelectAndLoad = async (model: ModelInfo) => {
+    setIsPreparing(true)
+    try {
+      await onSelectAndLoadModel(model)
+    } finally {
+      setIsPreparing(false)
+    }
+  }
+
   const renderModel = ({ item }: { item: ModelInfo }) => {
     const isCurrentModel = item.id === currentModelId
     const isDownloaded = downloadedModels.has(item.id)
@@ -230,15 +253,46 @@ export function ModelSelector({
                 Downloading... {Math.round(downloadProgress)}%
               </Text>
             </View>
+          ) : isPreparing ? (
+            <View style={[styles.actionButton, { backgroundColor: theme.backgroundSelected }]}>
+              <ActivityIndicator size="small" color="#007AFF" style={styles.spinner} />
+              <Text style={[styles.actionButtonText, { color: theme.textSecondary }]}>
+                Loading...
+              </Text>
+            </View>
           ) : isDownloaded ? (
             <>
               {isCurrentModel && modelStatus === 'downloaded' && (
                 <TouchableOpacity
                   style={[styles.actionButton, { backgroundColor: '#34C759' }]}
-                  onPress={onLoadModel}
+                  onPress={handleLoadModel}
                 >
                   <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Load</Text>
                 </TouchableOpacity>
+              )}
+              {!isCurrentModel && (
+                <TouchableOpacity
+                  style={[styles.actionButton, { backgroundColor: '#34C759' }]}
+                  onPress={() => handleSelectAndLoad(item)}
+                >
+                  <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Select & Load</Text>
+                </TouchableOpacity>
+              )}
+              {isCurrentModel && modelStatus === 'ready' && (
+                <>
+                  <TouchableOpacity
+                    style={[styles.actionButton, { backgroundColor: '#FF9500' }]}
+                    onPress={onUnloadModel}
+                  >
+                    <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Unload</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actionButton, { backgroundColor: '#FF3B3020' }]}
+                    onPress={() => handleDeleteModel(item)}
+                  >
+                    <Text style={[styles.actionButtonText, { color: '#FF3B30' }]}>Delete</Text>
+                  </TouchableOpacity>
+                </>
               )}
               <TouchableOpacity
                 style={[styles.actionButton, { backgroundColor: '#FF3B3020' }]}
@@ -294,6 +348,14 @@ export function ModelSelector({
           <Text style={[styles.closeButtonText, { color: '#007AFF' }]}>Close</Text>
         </TouchableOpacity>
       </View>
+
+      {isPreparing && (
+        <View style={styles.preparingOverlay}>
+          <ActivityIndicator size="large" color="#007AFF" />
+          <Text style={[styles.preparingText, { color: theme.text }]}>Loading model into memory...</Text>
+          <Text style={[styles.preparingSubtext, { color: theme.textSecondary }]}>This may take a moment</Text>
+        </View>
+      )}
 
       {deviceMemory && (
         <View style={[styles.memoryInfo, { backgroundColor: theme.backgroundElement }]}>
@@ -503,10 +565,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   actionButtonText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  spinner: {
+    marginRight: 2,
   },
   emptyState: {
     paddingVertical: 40,
@@ -517,5 +585,20 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 16,
+  },
+  preparingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    zIndex: 100,
+  },
+  preparingText: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  preparingSubtext: {
+    fontSize: 14,
   },
 })
