@@ -9,12 +9,13 @@ import { ModelSelector } from '@/components/models/model-selector'
 import { DEFAULT_MODEL, type ModelInfo } from '@/constants/models'
 import { useTheme } from '@/hooks/use-theme'
 import { checkLLMReady } from '@/utils/llm-platform'
+import { llmService, type DownloadProgress } from '@/services/llm'
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets()
   const theme = useTheme()
   const [llmInitializing, setLlmInitializing] = useState(true)
-  const [showModelSelector, setShowModelSelector] = useState(false)
+  const [showModelSelector, setShowModelSelector] = useState(true)
   const [selectedModel, setSelectedModel] = useState<ModelInfo | null>(null)
   const {
     messages,
@@ -25,9 +26,7 @@ export default function ChatScreen() {
     downloadProgress,
     sendMessage,
     stopGeneration,
-    downloadModel,
     prepareModel,
-    deleteModel,
   } = useChat(selectedModel?.id || DEFAULT_MODEL)
 
   useEffect(() => {
@@ -42,56 +41,47 @@ export default function ChatScreen() {
     }
   }, [error])
 
-  const handleDownload = async () => {
-    try {
-      if (modelStatus === 'not-downloaded') {
-        await downloadModel()
-      }
-    } catch {
-      // Error handled by hook
-    }
+  const handleDownloadModel = async (model: ModelInfo, onProgress: (p: number) => void) => {
+    await llmService.downloadModel(model.id, (progress: DownloadProgress) => {
+      onProgress(progress.percentage)
+    })
+  }
+
+  const handleDeleteModel = async (model: ModelInfo) => {
+    await llmService.deleteModel(model.id)
   }
 
   const handleLoadModel = async () => {
     try {
       await prepareModel()
+      setShowModelSelector(false)
     } catch {
       // Error handled by hook
     }
   }
 
-  const handleDeleteModel = async () => {
-    Alert.alert(
-      'Delete Model',
-      'Are you sure you want to delete this model? This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteModel()
-            } catch {
-              // Error handled by hook
-            }
-          },
-        },
-      ]
-    )
-  }
-
   const handleSelectModel = (model: ModelInfo) => {
     setSelectedModel(model)
-    setShowModelSelector(false)
   }
 
   if (showModelSelector) {
     return (
       <ModelSelector
         onSelectModel={handleSelectModel}
+        onLoadModel={handleLoadModel}
+        onDownloadModel={handleDownloadModel}
+        onDeleteModel={handleDeleteModel}
+        onDownloadProgress={(progress) => {
+          // Progress is tracked via llmService listeners in useChat
+        }}
         currentModelId={selectedModel?.id || DEFAULT_MODEL}
-        onClose={() => setShowModelSelector(false)}
+        modelStatus={modelStatus}
+        downloadProgress={downloadProgress}
+        onClose={() => {
+          if (selectedModel || modelStatus === 'ready') {
+            setShowModelSelector(false)
+          }
+        }}
       />
     )
   }
@@ -126,7 +116,7 @@ export default function ChatScreen() {
           style={styles.changeModelButton}
           onPress={() => setShowModelSelector(true)}
         >
-          <Text style={styles.changeModelButtonText}>Change Model</Text>
+          <Text style={styles.changeModelButtonText}>Models</Text>
         </TouchableOpacity>
       </View>
 
@@ -140,27 +130,6 @@ export default function ChatScreen() {
               onPress={() => sendMessage('Hello! Introduce yourself.')}
             >
               <Text style={styles.startButtonText}>Start Chatting</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {messages.length === 0 && modelStatus === 'downloaded' && (
-        <View style={styles.welcome}>
-          <Title text="AI Chat" />
-          <Subtitle text="Model downloaded. Load it into memory to start chatting." />
-          <View style={styles.buttonContainer}>
-            <TouchableOpacity
-              style={[styles.startButton, { backgroundColor: '#34C759' }]}
-              onPress={handleLoadModel}
-            >
-              <Text style={styles.startButtonText}>Load Model</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.secondaryButton, { borderColor: '#FF3B30' }]}
-              onPress={handleDeleteModel}
-            >
-              <Text style={[styles.secondaryButtonText, { color: '#FF3B30' }]}>Delete Model</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -195,32 +164,6 @@ export default function ChatScreen() {
               }}
             >
               <Text style={styles.startButtonText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      {messages.length === 0 && (modelStatus === 'not-downloaded' || modelStatus === 'downloading') && (
-        <View style={styles.welcome}>
-          <Title text="AI Chat" />
-          <Subtitle text="Download a model to get started" />
-          <View style={styles.buttonContainer}>
-            <TouchableOpacity
-              style={[
-                styles.startButton,
-                {
-                  backgroundColor:
-                    modelStatus === 'downloading' ? theme.backgroundSelected : '#007AFF',
-                },
-              ]}
-              onPress={handleDownload}
-              disabled={modelStatus === 'downloading'}
-            >
-              <Text style={styles.startButtonText}>
-                {modelStatus === 'downloading'
-                  ? `Downloading... ${Math.round(downloadProgress)}%`
-                  : 'Download Model'}
-              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -313,16 +256,6 @@ const styles = StyleSheet.create({
   },
   startButtonText: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  secondaryButton: {
-    paddingHorizontal: 32,
-    paddingVertical: 16,
-    borderRadius: 12,
-    borderWidth: 2,
-  },
-  secondaryButtonText: {
     fontSize: 16,
     fontWeight: '600',
   },

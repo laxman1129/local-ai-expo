@@ -14,15 +14,31 @@ import { useTheme } from '@/hooks/use-theme'
 import { type ModelInfo } from '@/constants/models'
 import { fetchGGUFModels, filterModelsByMemory } from '@/services/huggingface'
 import { getDeviceMemoryInfo } from '@/utils/device-memory'
-import { llmService } from '@/services/llm'
+import { llmService, type ModelStatus } from '@/services/llm'
 
 interface ModelSelectorProps {
   onSelectModel: (model: ModelInfo) => void
+  onLoadModel: () => void
+  onDownloadModel: (model: ModelInfo, onProgress: (p: number) => void) => Promise<void>
+  onDeleteModel: (model: ModelInfo) => Promise<void>
+  onDownloadProgress: (progress: number) => void
   currentModelId?: string
+  modelStatus: ModelStatus
+  downloadProgress: number
   onClose: () => void
 }
 
-export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelSelectorProps) {
+export function ModelSelector({
+  onSelectModel,
+  onLoadModel,
+  onDownloadModel,
+  onDeleteModel,
+  onDownloadProgress,
+  currentModelId,
+  modelStatus,
+  downloadProgress,
+  onClose,
+}: ModelSelectorProps) {
   const insets = useSafeAreaInsets()
   const theme = useTheme()
   const [models, setModels] = useState<ModelInfo[]>([])
@@ -32,6 +48,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
   const [deviceMemory, setDeviceMemory] = useState<{ tier: string; totalGB: number } | null>(null)
   const [filterMode, setFilterMode] = useState<'all' | 'compatible'>('compatible')
   const [downloadedModels, setDownloadedModels] = useState<Set<string>>(new Set())
+  const [downloadingModelId, setDownloadingModelId] = useState<string | null>(null)
 
   useEffect(() => {
     loadData()
@@ -60,7 +77,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
       setDownloadedModels(downloaded)
 
       setModels(fetchedModels)
-      applyFilters(fetchedModels, '', 'compatible', memoryInfo.availableMemoryBytes)
+      applyFilters(fetchedModels, '', 'compatible', memoryInfo.availableMemoryBytes, downloaded)
     } catch {
       Alert.alert('Error', 'Failed to fetch models. Please check your internet connection.')
     } finally {
@@ -69,7 +86,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
   }
 
   const applyFilters = useCallback(
-    (modelList: ModelInfo[], query: string, mode: 'all' | 'compatible', availableMemory: number) => {
+    (modelList: ModelInfo[], query: string, mode: 'all' | 'compatible', availableMemory: number, downloaded: Set<string>) => {
       let filtered = modelList
 
       if (mode === 'compatible') {
@@ -86,7 +103,9 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
         )
       }
 
-      setFilteredModels(filtered)
+      const downloadedList = filtered.filter((m) => downloaded.has(m.id))
+      const notDownloadedList = filtered.filter((m) => !downloaded.has(m.id))
+      setFilteredModels([...downloadedList, ...notDownloadedList])
     },
     []
   )
@@ -94,7 +113,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
   const handleSearch = (query: string) => {
     setSearchQuery(query)
     getDeviceMemoryInfo().then((mem) => {
-      applyFilters(models, query, filterMode, mem.availableMemoryBytes)
+      applyFilters(models, query, filterMode, mem.availableMemoryBytes, downloadedModels)
     })
   }
 
@@ -102,7 +121,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
     const newMode = filterMode === 'all' ? 'compatible' : 'all'
     setFilterMode(newMode)
     const mem = await getDeviceMemoryInfo()
-    applyFilters(models, searchQuery, newMode, mem.availableMemoryBytes)
+    applyFilters(models, searchQuery, newMode, mem.availableMemoryBytes, downloadedModels)
   }
 
   const handleDeleteModel = async (model: ModelInfo) => {
@@ -116,7 +135,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
           style: 'destructive',
           onPress: async () => {
             try {
-              await llmService.deleteModel(model.id)
+              await onDeleteModel(model)
               setDownloadedModels((prev) => {
                 const next = new Set(prev)
                 next.delete(model.id)
@@ -131,34 +150,52 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
     )
   }
 
+  const handleDownload = async (model: ModelInfo) => {
+    if (downloadingModelId) {
+      Alert.alert('Download in Progress', 'Please wait for the current download to finish.')
+      return
+    }
+
+    setDownloadingModelId(model.id)
+    try {
+      await onDownloadModel(model, (progress) => {
+        onDownloadProgress(progress)
+      })
+      setDownloadedModels((prev) => new Set(prev).add(model.id))
+    } catch {
+      // Error handled by parent
+    } finally {
+      setDownloadingModelId(null)
+    }
+  }
+
   const renderModel = ({ item }: { item: ModelInfo }) => {
     const isCurrentModel = item.id === currentModelId
     const isDownloaded = downloadedModels.has(item.id)
+    const isDownloading = downloadingModelId === item.id
     const isCompatible = deviceMemory
       ? (item.sizeBytes || 0) <= deviceMemory.totalGB * 1024 * 1024 * 1024 * 0.4
       : true
+    const isDownloadingOther = downloadingModelId !== null && !isDownloading
 
     return (
       <View
         style={[
           styles.modelCard,
           {
+            backgroundColor: isCurrentModel ? theme.backgroundSelected : theme.backgroundElement,
             borderColor: isCurrentModel ? '#007AFF' : 'transparent',
+            opacity: isDownloadingOther ? 0.5 : 1,
           },
         ]}
       >
-        <TouchableOpacity
-          style={styles.modelContent}
-          onPress={() => !isDownloaded && onSelectModel(item)}
-          activeOpacity={0.7}
-          disabled={isDownloaded}
-        >
+        <View style={styles.modelContent}>
           <View style={styles.modelHeader}>
             <View style={styles.titleRow}>
               <Text style={[styles.modelName, { color: theme.text }]}>{item.name}</Text>
               {isCurrentModel && (
                 <View style={[styles.badge, { backgroundColor: '#007AFF' }]}>
-                  <Text style={styles.badgeText}>Current</Text>
+                  <Text style={styles.badgeText}>Selected</Text>
                 </View>
               )}
             </View>
@@ -184,15 +221,24 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
               </View>
             )}
           </View>
-        </TouchableOpacity>
+        </View>
 
         <View style={styles.modelActions}>
-          {isDownloaded ? (
+          {isDownloading ? (
+            <View style={[styles.actionButton, { backgroundColor: theme.backgroundSelected }]}>
+              <Text style={[styles.actionButtonText, { color: theme.textSecondary }]}>
+                Downloading... {Math.round(downloadProgress)}%
+              </Text>
+            </View>
+          ) : isDownloaded ? (
             <>
-              {isCurrentModel && (
-                <View style={[styles.statusBadge, { backgroundColor: '#34C759' }]}>
-                  <Text style={styles.statusText}>Downloaded</Text>
-                </View>
+              {isCurrentModel && modelStatus === 'downloaded' && (
+                <TouchableOpacity
+                  style={[styles.actionButton, { backgroundColor: '#34C759' }]}
+                  onPress={onLoadModel}
+                >
+                  <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Load</Text>
+                </TouchableOpacity>
               )}
               <TouchableOpacity
                 style={[styles.actionButton, { backgroundColor: '#FF3B3020' }]}
@@ -203,10 +249,25 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
             </>
           ) : (
             <TouchableOpacity
-              style={[styles.actionButton, { backgroundColor: '#007AFF' }]}
-              onPress={() => onSelectModel(item)}
+              style={[
+                styles.actionButton,
+                {
+                  backgroundColor: isDownloadingOther ? theme.backgroundSelected : '#007AFF',
+                },
+              ]}
+              onPress={() => !isDownloadingOther && handleDownload(item)}
+              disabled={isDownloadingOther}
             >
-              <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Download</Text>
+              <Text
+                style={[
+                  styles.actionButtonText,
+                  {
+                    color: isDownloadingOther ? theme.textSecondary : '#FFFFFF',
+                  },
+                ]}
+              >
+                {isDownloadingOther ? 'Downloading...' : 'Download'}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
@@ -367,7 +428,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 12,
     borderWidth: 2,
-    backgroundColor: 'transparent',
   },
   modelContent: {
     marginBottom: 12,
@@ -437,6 +497,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: 8,
+    flexWrap: 'wrap',
   },
   actionButton: {
     paddingHorizontal: 16,
@@ -445,16 +506,6 @@ const styles = StyleSheet.create({
   },
   actionButtonText: {
     fontSize: 14,
-    fontWeight: '600',
-  },
-  statusBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  statusText: {
-    color: '#FFFFFF',
-    fontSize: 12,
     fontWeight: '600',
   },
   emptyState: {
