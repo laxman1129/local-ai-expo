@@ -15,6 +15,7 @@ export interface UseChatReturn {
   clearChat: () => void
   downloadModel: () => Promise<void>
   prepareModel: (config?: ModelConfig) => Promise<void>
+  deleteModel: () => Promise<void>
 }
 
 export function useChat(modelId: string = DEFAULT_MODEL): UseChatReturn {
@@ -62,6 +63,16 @@ export function useChat(modelId: string = DEFAULT_MODEL): UseChatReturn {
       await llmService.prepareModel(modelId, config || DEFAULT_MODEL_CONFIG)
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Failed to prepare model'))
+      throw err
+    }
+  }, [modelId])
+
+  const deleteModel = useCallback(async () => {
+    try {
+      setError(null)
+      await llmService.deleteModel(modelId)
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Failed to delete model'))
       throw err
     }
   }, [modelId])
@@ -161,5 +172,6 @@ export function useChat(modelId: string = DEFAULT_MODEL): UseChatReturn {
     clearChat,
     downloadModel,
     prepareModel,
+    deleteModel,
   }
 }

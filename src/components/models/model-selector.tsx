@@ -14,6 +14,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { type ModelInfo } from '@/constants/models'
 import { fetchGGUFModels, filterModelsByMemory } from '@/services/huggingface'
 import { getDeviceMemoryInfo } from '@/utils/device-memory'
+import { llmService } from '@/services/llm'
 
 interface ModelSelectorProps {
   onSelectModel: (model: ModelInfo) => void
@@ -30,6 +31,7 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
   const [searchQuery, setSearchQuery] = useState('')
   const [deviceMemory, setDeviceMemory] = useState<{ tier: string; totalGB: number } | null>(null)
   const [filterMode, setFilterMode] = useState<'all' | 'compatible'>('compatible')
+  const [downloadedModels, setDownloadedModels] = useState<Set<string>>(new Set())
 
   useEffect(() => {
     loadData()
@@ -47,6 +49,15 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
         tier: memoryInfo.tier,
         totalGB: memoryInfo.totalMemoryBytes / (1024 * 1024 * 1024),
       })
+
+      const downloaded = new Set<string>()
+      for (const model of fetchedModels) {
+        const isDownloaded = await llmService.isModelDownloaded(model.id)
+        if (isDownloaded) {
+          downloaded.add(model.id)
+        }
+      }
+      setDownloadedModels(downloaded)
 
       setModels(fetchedModels)
       applyFilters(fetchedModels, '', 'compatible', memoryInfo.availableMemoryBytes)
@@ -94,56 +105,112 @@ export function ModelSelector({ onSelectModel, currentModelId, onClose }: ModelS
     applyFilters(models, searchQuery, newMode, mem.availableMemoryBytes)
   }
 
+  const handleDeleteModel = async (model: ModelInfo) => {
+    Alert.alert(
+      'Delete Model',
+      `Are you sure you want to delete ${model.name}? This will free up ${model.size} of storage.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await llmService.deleteModel(model.id)
+              setDownloadedModels((prev) => {
+                const next = new Set(prev)
+                next.delete(model.id)
+                return next
+              })
+            } catch {
+              Alert.alert('Error', 'Failed to delete model')
+            }
+          },
+        },
+      ]
+    )
+  }
+
   const renderModel = ({ item }: { item: ModelInfo }) => {
     const isCurrentModel = item.id === currentModelId
+    const isDownloaded = downloadedModels.has(item.id)
     const isCompatible = deviceMemory
       ? (item.sizeBytes || 0) <= deviceMemory.totalGB * 1024 * 1024 * 1024 * 0.4
       : true
 
     return (
-      <TouchableOpacity
+      <View
         style={[
           styles.modelCard,
           {
-            backgroundColor: isCurrentModel ? theme.backgroundSelected : theme.backgroundElement,
             borderColor: isCurrentModel ? '#007AFF' : 'transparent',
           },
         ]}
-        onPress={() => onSelectModel(item)}
-        activeOpacity={0.7}
       >
-        <View style={styles.modelHeader}>
-          <View style={styles.titleRow}>
-            <Text style={[styles.modelName, { color: theme.text }]}>{item.name}</Text>
-            {isCurrentModel && (
-              <View style={[styles.badge, { backgroundColor: '#007AFF' }]}>
-                <Text style={styles.badgeText}>Current</Text>
+        <TouchableOpacity
+          style={styles.modelContent}
+          onPress={() => !isDownloaded && onSelectModel(item)}
+          activeOpacity={0.7}
+          disabled={isDownloaded}
+        >
+          <View style={styles.modelHeader}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.modelName, { color: theme.text }]}>{item.name}</Text>
+              {isCurrentModel && (
+                <View style={[styles.badge, { backgroundColor: '#007AFF' }]}>
+                  <Text style={styles.badgeText}>Current</Text>
+                </View>
+              )}
+            </View>
+            <Text style={[styles.modelSize, { color: theme.textSecondary }]}>{item.size}</Text>
+          </View>
+
+          <Text style={[styles.modelDesc, { color: theme.textSecondary }]}>{item.description}</Text>
+
+          <View style={styles.modelFooter}>
+            <View style={styles.footerLeft}>
+              <Text style={[styles.quantBadge, { color: theme.textSecondary }]}>
+                {item.quantization}
+              </Text>
+              {item.downloads && (
+                <Text style={[styles.downloadCount, { color: theme.textSecondary }]}>
+                  {(item.downloads / 1000).toFixed(0)}k downloads
+                </Text>
+              )}
+            </View>
+            {!isCompatible && (
+              <View style={[styles.incompatibleBadge, { backgroundColor: '#FF950020' }]}>
+                <Text style={[styles.incompatibleText, { color: '#FF9500' }]}>May not fit</Text>
               </View>
             )}
           </View>
-          <Text style={[styles.modelSize, { color: theme.textSecondary }]}>{item.size}</Text>
-        </View>
+        </TouchableOpacity>
 
-        <Text style={[styles.modelDesc, { color: theme.textSecondary }]}>{item.description}</Text>
-
-        <View style={styles.modelFooter}>
-          <View style={styles.footerLeft}>
-            <Text style={[styles.quantBadge, { color: theme.textSecondary }]}>
-              {item.quantization}
-            </Text>
-            {item.downloads && (
-              <Text style={[styles.downloadCount, { color: theme.textSecondary }]}>
-                {(item.downloads / 1000).toFixed(0)}k downloads
-              </Text>
-            )}
-          </View>
-          {!isCompatible && (
-            <View style={[styles.incompatibleBadge, { backgroundColor: '#FF950020' }]}>
-              <Text style={[styles.incompatibleText, { color: '#FF9500' }]}>May not fit</Text>
-            </View>
+        <View style={styles.modelActions}>
+          {isDownloaded ? (
+            <>
+              {isCurrentModel && (
+                <View style={[styles.statusBadge, { backgroundColor: '#34C759' }]}>
+                  <Text style={styles.statusText}>Downloaded</Text>
+                </View>
+              )}
+              <TouchableOpacity
+                style={[styles.actionButton, { backgroundColor: '#FF3B3020' }]}
+                onPress={() => handleDeleteModel(item)}
+              >
+                <Text style={[styles.actionButtonText, { color: '#FF3B30' }]}>Delete</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={[styles.actionButton, { backgroundColor: '#007AFF' }]}
+              onPress={() => onSelectModel(item)}
+            >
+              <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Download</Text>
+            </TouchableOpacity>
           )}
         </View>
-      </TouchableOpacity>
+      </View>
     )
   }
 
@@ -300,6 +367,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginBottom: 12,
     borderWidth: 2,
+    backgroundColor: 'transparent',
+  },
+  modelContent: {
+    marginBottom: 12,
   },
   modelHeader: {
     flexDirection: 'row',
@@ -359,6 +430,31 @@ const styles = StyleSheet.create({
   },
   incompatibleText: {
     fontSize: 11,
+    fontWeight: '600',
+  },
+  modelActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+  },
+  actionButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 6,
+  },
+  actionButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  statusText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '600',
   },
   emptyState: {

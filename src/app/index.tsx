@@ -27,6 +27,7 @@ export default function ChatScreen() {
     stopGeneration,
     downloadModel,
     prepareModel,
+    deleteModel,
   } = useChat(selectedModel?.id || DEFAULT_MODEL)
 
   useEffect(() => {
@@ -57,6 +58,27 @@ export default function ChatScreen() {
     } catch {
       // Error handled by hook
     }
+  }
+
+  const handleDeleteModel = async () => {
+    Alert.alert(
+      'Delete Model',
+      'Are you sure you want to delete this model? This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteModel()
+            } catch {
+              // Error handled by hook
+            }
+          },
+        },
+      ]
+    )
   }
 
   const handleSelectModel = (model: ModelInfo) => {
@@ -133,6 +155,12 @@ export default function ChatScreen() {
               onPress={handleLoadModel}
             >
               <Text style={styles.startButtonText}>Load Model</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryButton, { borderColor: '#FF3B30' }]}
+              onPress={handleDeleteModel}
+            >
+              <Text style={[styles.secondaryButtonText, { color: '#FF3B30' }]}>Delete Model</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -281,9 +309,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingVertical: 16,
     borderRadius: 12,
+    marginBottom: 12,
   },
   startButtonText: {
     color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  secondaryButton: {
+    paddingHorizontal: 32,
+    paddingVertical: 16,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  secondaryButtonText: {
     fontSize: 16,
     fontWeight: '600',
   },

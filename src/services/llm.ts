@@ -1,6 +1,7 @@
 import { streamText, generateText } from 'ai'
 import { DEFAULT_MODEL, DEFAULT_MODEL_CONFIG, type ModelConfig } from '@/constants/models'
 import { getLlamaModule, isLLMAvailable } from '@/utils/llm-platform'
+import * as FileSystem from 'expo-file-system'
 
 export type ModelStatus = 'not-downloaded' | 'downloading' | 'downloaded' | 'preparing' | 'ready' | 'error'
 
@@ -109,7 +110,7 @@ class LLMService {
 
       const alreadyDownloaded = await mod.isModelDownloaded(modelId)
       if (alreadyDownloaded) {
-        this.notifyStatus('ready')
+        this.notifyStatus('downloaded')
         return mod.getModelPath(modelId)
       }
 
@@ -119,7 +120,7 @@ class LLMService {
       })
 
       this.currentModelId = modelId
-      this.notifyStatus('ready')
+      this.notifyStatus('downloaded')
       return modelPath
     } catch (error) {
       this.notifyStatus('error')
@@ -261,6 +262,36 @@ class LLMService {
       return mod.isModelDownloaded(modelId)
     } catch {
       return false
+    }
+  }
+
+  async deleteModel(modelId: string = DEFAULT_MODEL): Promise<void> {
+    try {
+      const mod = await getLlamaModule()
+      if (!mod || !mod.getModelPath) {
+        throw new Error('LLM native module not loaded')
+      }
+
+      const modelPath = mod.getModelPath(modelId)
+      if (!modelPath) {
+        throw new Error('Model path not found')
+      }
+
+      const fileInfo = await FileSystem.getInfoAsync(modelPath)
+      if (!fileInfo.exists) {
+        throw new Error('Model file not found')
+      }
+
+      await FileSystem.deleteAsync(modelPath)
+
+      if (this.currentModelId === modelId) {
+        this.currentModelId = null
+        this.model = null
+      }
+
+      this.notifyStatus('not-downloaded')
+    } catch (error) {
+      throw error instanceof Error ? error : new Error('Failed to delete model')
     }
   }
 }
