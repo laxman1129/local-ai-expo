@@ -8,7 +8,6 @@ import { ModelStatusBar } from '@/components/chat/model-status'
 import { DEFAULT_MODEL } from '@/constants/models'
 import { useTheme } from '@/hooks/use-theme'
 import { checkLLMReady } from '@/utils/llm-platform'
-import { llmService } from '@/services/llm'
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets()
@@ -30,15 +29,8 @@ export default function ChatScreen() {
   useEffect(() => {
     checkLLMReady().then((ready) => {
       setLlmInitializing(false)
-      if (ready) {
-        llmService.checkModelStatus(DEFAULT_MODEL).then((status) => {
-          if (status === 'ready') {
-            prepareModel().catch(() => {})
-          }
-        })
-      }
     })
-  }, [prepareModel])
+  }, [])
 
   useEffect(() => {
     if (error) {
@@ -46,14 +38,19 @@ export default function ChatScreen() {
     }
   }, [error])
 
-  const handleAutoSetup = async () => {
+  const handleDownload = async () => {
     try {
       if (modelStatus === 'not-downloaded') {
         await downloadModel()
-        await prepareModel()
-      } else if (modelStatus === 'ready') {
-        await prepareModel()
       }
+    } catch {
+      // Error handled by hook
+    }
+  }
+
+  const handleLoadModel = async () => {
+    try {
+      await prepareModel()
     } catch {
       // Error handled by hook
     }
@@ -100,6 +97,21 @@ export default function ChatScreen() {
         </View>
       )}
 
+      {messages.length === 0 && modelStatus === 'downloaded' && (
+        <View style={styles.welcome}>
+          <Title text="AI Chat" />
+          <Subtitle text="Model downloaded. Load it into memory to start chatting." />
+          <View style={styles.buttonContainer}>
+            <TouchableOpacity
+              style={[styles.startButton, { backgroundColor: '#34C759' }]}
+              onPress={handleLoadModel}
+            >
+              <Text style={styles.startButtonText}>Load Model</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {messages.length === 0 && modelStatus === 'preparing' && (
         <View style={styles.welcome}>
           <Title text="AI Chat" />
@@ -134,7 +146,7 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {messages.length === 0 && (modelStatus === 'not-downloaded' || modelStatus === 'downloading' || modelStatus === 'preparing') && (
+      {messages.length === 0 && (modelStatus === 'not-downloaded' || modelStatus === 'downloading') && (
         <View style={styles.welcome}>
           <Title text="AI Chat" />
           <Subtitle text="Download a model to get started" />
@@ -147,15 +159,13 @@ export default function ChatScreen() {
                     modelStatus === 'downloading' ? theme.backgroundSelected : '#007AFF',
                 },
               ]}
-              onPress={handleAutoSetup}
-              disabled={modelStatus === 'downloading' || modelStatus === 'preparing'}
+              onPress={handleDownload}
+              disabled={modelStatus === 'downloading'}
             >
               <Text style={styles.startButtonText}>
                 {modelStatus === 'downloading'
                   ? `Downloading... ${Math.round(downloadProgress)}%`
-                  : modelStatus === 'preparing'
-                    ? 'Loading model...'
-                    : 'Download & Start'}
+                  : 'Download Model'}
               </Text>
             </TouchableOpacity>
           </View>

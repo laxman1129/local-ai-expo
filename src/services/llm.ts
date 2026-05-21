@@ -2,7 +2,7 @@ import { streamText, generateText } from 'ai'
 import { DEFAULT_MODEL, DEFAULT_MODEL_CONFIG, type ModelConfig } from '@/constants/models'
 import { getLlamaModule, isLLMAvailable } from '@/utils/llm-platform'
 
-export type ModelStatus = 'not-downloaded' | 'downloading' | 'preparing' | 'ready' | 'error'
+export type ModelStatus = 'not-downloaded' | 'downloading' | 'downloaded' | 'preparing' | 'ready' | 'error'
 
 export interface DownloadProgress {
   percentage: number
@@ -80,8 +80,8 @@ class LLMService {
 
       const downloaded = await mod.isModelDownloaded(modelId)
       if (downloaded) {
-        this.notifyStatus('ready')
-        return 'ready'
+        this.notifyStatus('downloaded')
+        return 'downloaded'
       }
       this.notifyStatus('not-downloaded')
       return 'not-downloaded'

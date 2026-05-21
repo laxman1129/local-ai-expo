@@ -17,6 +17,8 @@ export function ModelStatusBar({ status, progress }: ModelStatusProps) {
         return 'Model not downloaded'
       case 'downloading':
         return `Downloading model: ${Math.round(progress)}%`
+      case 'downloaded':
+        return 'Model downloaded (not loaded)'
       case 'preparing':
         return 'Loading model into memory...'
       case 'ready':
@@ -34,6 +36,8 @@ export function ModelStatusBar({ status, progress }: ModelStatusProps) {
         return theme.textSecondary
       case 'downloading':
         return '#FF9500'
+      case 'downloaded':
+        return '#5856D6'
       case 'preparing':
         return '#FF9500'
       case 'ready':
@@ -50,7 +54,7 @@ export function ModelStatusBar({ status, progress }: ModelStatusProps) {
       {(status === 'downloading' || status === 'preparing') && (
         <ActivityIndicator size="small" color={getStatusColor()} style={styles.spinner} />
       )}
-      {status === 'ready' && <View style={[styles.dot, { backgroundColor: getStatusColor() }]} />}
+      {(status === 'ready' || status === 'downloaded') && <View style={[styles.dot, { backgroundColor: getStatusColor() }]} />}
       <Text style={[styles.text, { color: getStatusColor() }]}>{getStatusText()}</Text>
     </View>
   )
