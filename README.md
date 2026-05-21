@@ -34,42 +34,145 @@ An Expo React Native app with on-device LLM inference using `llama.rn` and `@rea
 3. Tap "Select & Load" on any downloaded model to switch and load it
 4. Home screen automatically updates to use the newly selected model
 
-## Get Started
+## Build & Deploy
+
+> **Important:** This app uses custom native modules (`llama.rn`) and cannot run in Expo Go. You must create a development build or production build.
 
 ### Prerequisites
-- Node.js 18+
-- Java JDK 17+ (for Android builds)
-- Xcode (for iOS builds) or Android Studio (for Android builds)
-- Physical device recommended (emulators may not support GPU acceleration)
 
-### Installation
+| Requirement | iOS | Android |
+|-------------|-----|---------|
+| OS | macOS | macOS / Linux / Windows |
+| Node.js | 18+ | 18+ |
+| Xcode | 15+ | — |
+| Android Studio | — | Required |
+| Java JDK | — | 17+ |
+| Physical device | Required | Required |
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-2. Start the app:
-   ```bash
-   npx expo start
-   ```
-
-3. Run on device:
-   ```bash
-   # Android
-   npx expo run:android
-
-   # iOS
-   npx expo run:ios
-   ```
+> Emulators/simulators are **not supported** — LLM inference requires a physical device with GPU acceleration.
 
 ### Environment Setup
 
-If you encounter Java-related build errors:
 ```bash
+# Java (Android builds on macOS)
 export JAVA_HOME=/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=$HOME/Library/Android/sdk
+
+# Add to ~/.zshrc for persistence
 ```
+
+### 1. Install Dependencies
+
+```bash
+npm install
+```
+
+### 2. Development Build (Run on Device)
+
+Build and install the native app directly on your connected device:
+
+```bash
+# Android
+npx expo run:android
+
+# iOS
+npx expo run:ios
+```
+
+**First build takes 5–15 minutes.** After the initial build, use hot reloading:
+
+```bash
+npx expo start --dev-client
+```
+
+### 3. Production Build (EAS Build)
+
+Use [EAS Build](https://docs.expo.dev/build/introduction/) for cloud-based production builds (no local Xcode/Android Studio required).
+
+#### Install EAS CLI
+
+```bash
+npm install -g eas-cli
+eas login
+```
+
+#### Configure EAS
+
+Create `eas.json` at the project root:
+
+```json
+{
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "buildType": "release"
+      }
+    },
+    "production": {}
+  }
+}
+```
+
+#### Build Commands
+
+```bash
+# Development build (internal testing)
+eas build --platform android --profile development
+eas build --platform ios --profile development
+
+# Preview APK/IPA (side-loading)
+eas build --platform android --profile preview
+eas build --platform ios --profile preview
+
+# Production build (App Store / Play Store)
+eas build --platform android --profile production
+eas build --platform ios --profile production
+```
+
+### 4. Submit to App Stores
+
+#### Android (Google Play)
+
+```bash
+# Generate AAB and submit
+eas build --platform android --profile production
+eas submit --platform android
+```
+
+#### iOS (App Store)
+
+```bash
+# Build and submit
+eas build --platform ios --profile production
+eas submit --platform ios
+```
+
+### 5. OTA Updates (EAS Update)
+
+Push JavaScript-only updates without rebuilding the native app:
+
+```bash
+npx eas update --branch production --message "Fix: improve error handling"
+```
+
+> Only JS/asset changes can be OTA-updated. Native module changes require a new build.
+
+### Troubleshooting Builds
+
+| Error | Fix |
+|-------|-----|
+| `getConstants of null` | Running in Expo Go. Use `npx expo run:android` instead. |
+| `No connected device` | Connect a physical device via USB and enable USB debugging. |
+| Build fails after dependency change | Run `npx expo prebuild --clean` then rebuild. |
+| Java heap space | Set `org.gradle.jvmargs=-Xmx4g` in `android/gradle.properties`. |
+| CocoaPods error (iOS) | Run `cd ios && pod install && cd ..` then rebuild. |
 
 ## Tech Stack
 
